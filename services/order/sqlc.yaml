@@ -1,0 +1,11 @@
+# sqlc turns internal/store/queries.sql into type-safe Go. Run `make gen`.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: internal/store/queries.sql
+    gen:
+      go:
+        package: store
+        out: internal/store
+        sql_package: pgx/v5

@@ -1,0 +1,6 @@
+# The kind overlay. Local-only tweaks (replica counts, resource limits,
+# extra debug tools) go here, so base stays close to production.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base

@@ -1,0 +1,18 @@
+# Build output
+/bin/
+*.test
+*.out
+coverage.*
+
+# Dev tokens and CLI config written by `make tokens` and `furima login`
+/.furima/
+
+# Local env overrides
+.env
+.env.*
+
+# Editors and macOS
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,70 @@
+# Envoy is the only way into Furima from outside. It routes by gRPC service
+# name and knows only the two public services, so internal ones
+# (ListingInternalService, PaymentInternalService) can't be reached through
+# it: a call to them gets UNIMPLEMENTED.
+#
+# The same file works in Docker Compose and in kind, because both name the
+# services listing-svc and order-svc.
+static_resources:
+  listeners:
+    - name: grpc
+      address:
+        socket_address: { address: 0.0.0.0, port_value: 8080 }
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: ingress
+                codec_type: AUTO
+                route_config:
+                  name: public
+                  virtual_hosts:
+                    - name: furima
+                      domains: ["*"]
+                      routes:
+                        - match: { prefix: "/furima.listing.v1.ListingService/" }
+                          route: { cluster: listing-svc, timeout: 10s }
+                        - match: { prefix: "/furima.order.v1.OrderService/" }
+                          route: { cluster: order-svc, timeout: 10s }
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: listing-svc
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      typed_extension_protocol_options:
+        envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+          "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+          explicit_http_config:
+            http2_protocol_options: {}
+      load_assignment:
+        cluster_name: listing-svc
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: listing-svc, port_value: 9091 }
+
+    - name: order-svc
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      typed_extension_protocol_options:
+        envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+          "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+          explicit_http_config:
+            http2_protocol_options: {}
+      load_assignment:
+        cluster_name: order-svc
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: order-svc, port_value: 9092 }
+
+admin:
+  address:
+    socket_address: { address: 0.0.0.0, port_value: 9901 }

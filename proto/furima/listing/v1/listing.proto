@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package furima.listing.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/arifidris1103/furima/gen/go/furima/listing/v1;listingv1";
+
+// ListingService is public: Envoy routes it to listing-svc.
+service ListingService {
+  // CreateListing puts an item up for sale. The seller is the caller, taken
+  // from the JWT.
+  rpc CreateListing(CreateListingRequest) returns (CreateListingResponse);
+  // GetListing returns one listing, whatever its status.
+  rpc GetListing(GetListingRequest) returns (GetListingResponse);
+  // ListListings returns listings newest first, one page at a time.
+  rpc ListListings(ListListingsRequest) returns (ListListingsResponse);
+}
+
+// ListingInternalService is called only by order-svc. Envoy never routes it.
+service ListingInternalService {
+  // ReserveListing moves a listing from ON_SALE to RESERVED for one order in
+  // a single conditional UPDATE, so exactly one of many concurrent buyers
+  // wins. Calling it again with the same order_id returns the same result,
+  // so retries are safe.
+  // Errors: NOT_FOUND, or FAILED_PRECONDITION when the item is sold or held
+  // by another order.
+  rpc ReserveListing(ReserveListingRequest) returns (ReserveListingResponse);
+}
+
+// ListingStatus mirrors listings.status.
+enum ListingStatus {
+  LISTING_STATUS_UNSPECIFIED = 0;
+  LISTING_STATUS_ON_SALE = 1;
+  LISTING_STATUS_RESERVED = 2;
+  LISTING_STATUS_SOLD = 3;
+}
+
+// Listing is one item for sale.
+message Listing {
+  string id = 1;
+  string seller_id = 2;
+  string title = 3;
+  string description = 4;
+  string category = 5;
+  // Whole yen: yen has no minor unit.
+  int64 price_jpy = 6;
+  ListingStatus status = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message CreateListingRequest {
+  // 1 to 100 characters.
+  string title = 1;
+  string description = 2;
+  string category = 3;
+  // From ¥300 to ¥9,999,999.
+  int64 price_jpy = 4;
+}
+
+message CreateListingResponse {
+  Listing listing = 1;
+}
+
+message GetListingRequest {
+  string listing_id = 1;
+}
+
+message GetListingResponse {
+  Listing listing = 1;
+}
+
+message ListListingsRequest {
+  // Listings per page: 20 by default, at most 100.
+  int32 page_size = 1;
+  // next_page_token from the previous response. Empty for the first page.
+  string page_token = 2;
+}
+
+message ListListingsResponse {
+  repeated Listing listings = 1;
+  // Empty when there are no more pages.
+  string next_page_token = 2;
+}
+
+message ReserveListingRequest {
+  string listing_id = 1;
+  string order_id = 2;
+}
+
+message ReserveListingResponse {
+  int64 price_jpy = 1;
+  string seller_id = 2;
+  string category = 3;
+}

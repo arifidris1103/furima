@@ -1,0 +1,21 @@
+# golangci-lint v2. `make lint` and CI both use this file.
+version: "2"
+
+linters:
+  # standard = errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose # HTTP response bodies get closed
+    - errorlint # errors are compared with errors.Is and errors.As
+    - misspell
+    - noctx # outgoing HTTP requests carry a context
+    - unconvert
+  exclusions:
+    generated: lax
+    paths:
+      - gen/
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

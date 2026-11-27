@@ -1,0 +1,127 @@
+syntax = "proto3";
+
+package furima.payment.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/arifidris1103/furima/gen/go/furima/payment/v1;paymentv1";
+
+// PaymentInternalService is never routed by Envoy. order-svc calls the
+// payment RPCs, and the admin CLI reaches the payout review RPCs directly
+// with an admin token.
+service PaymentInternalService {
+  // CreatePayment runs fraud check 1, then asks the PSP to charge the buyer.
+  // It is idempotent on order_id: calling it again returns the existing
+  // payment. A blocked payment comes back FAILED with failure_reason
+  // "risk_blocked".
+  rpc CreatePayment(CreatePaymentRequest) returns (CreatePaymentResponse);
+  // GetPayment returns the payment for an order.
+  rpc GetPayment(GetPaymentRequest) returns (GetPaymentResponse);
+  // CancelPayment is called by order-svc's sweeper when a payment never
+  // resolved. It returns the final state: if the charge went through after
+  // all, the payment is SUCCEEDED rather than CANCELLED.
+  rpc CancelPayment(CancelPaymentRequest) returns (CancelPaymentResponse);
+  // ListHeldPayouts lists payouts waiting in PAYOUT_HELD. Admin only.
+  rpc ListHeldPayouts(ListHeldPayoutsRequest) returns (ListHeldPayoutsResponse);
+  // ReviewPayout approves a held payout (pay the seller) or rejects it
+  // (refund the buyer). Admin only.
+  rpc ReviewPayout(ReviewPayoutRequest) returns (ReviewPayoutResponse);
+}
+
+// PaymentState mirrors payments.state.
+enum PaymentState {
+  PAYMENT_STATE_UNSPECIFIED = 0;
+  PAYMENT_STATE_PENDING = 1;
+  PAYMENT_STATE_SUCCEEDED = 2;
+  PAYMENT_STATE_FAILED = 3;
+  PAYMENT_STATE_CANCELLED = 4;
+  PAYMENT_STATE_REFUNDED = 5;
+  PAYMENT_STATE_PAYOUT_HELD = 6;
+  PAYMENT_STATE_PAID_OUT = 7;
+}
+
+// ReviewDecision is an admin's verdict on a held payout.
+enum ReviewDecision {
+  REVIEW_DECISION_UNSPECIFIED = 0;
+  REVIEW_DECISION_APPROVE = 1;
+  REVIEW_DECISION_REJECT = 2;
+}
+
+// Payment is one charge for one order.
+message Payment {
+  string id = 1;
+  string order_id = 2;
+  string buyer_id = 3;
+  string seller_id = 4;
+  int64 amount_jpy = 5;
+  PaymentState state = 6;
+  // Set when state is FAILED, for example "card_declined" or "risk_blocked".
+  string failure_reason = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message CreatePaymentRequest {
+  string order_id = 1;
+  int64 amount_jpy = 2;
+  string buyer_id = 3;
+  string seller_id = 4;
+  // The listing's category, for the price-outlier fraud rule.
+  string category = 5;
+  // How old the buyer's account is, from the buyer's JWT.
+  google.protobuf.Duration buyer_account_age = 6;
+}
+
+message CreatePaymentResponse {
+  Payment payment = 1;
+}
+
+message GetPaymentRequest {
+  string order_id = 1;
+}
+
+message GetPaymentResponse {
+  Payment payment = 1;
+}
+
+message CancelPaymentRequest {
+  string order_id = 1;
+}
+
+message CancelPaymentResponse {
+  // The payment after the cancel attempt, in its final state.
+  Payment payment = 1;
+}
+
+message ListHeldPayoutsRequest {
+  // Payouts per page: 20 by default, at most 100.
+  int32 page_size = 1;
+  // next_page_token from the previous response. Empty for the first page.
+  string page_token = 2;
+}
+
+message ListHeldPayoutsResponse {
+  repeated HeldPayout payouts = 1;
+  // Empty when there are no more pages.
+  string next_page_token = 2;
+}
+
+// HeldPayout is a payout waiting for review, with the reasons it was held.
+message HeldPayout {
+  Payment payment = 1;
+  int32 risk_score = 2;
+  // Names of the fraud rules that fired, for example "repeat_pair".
+  repeated string rule_hits = 3;
+}
+
+message ReviewPayoutRequest {
+  string payment_id = 1;
+  ReviewDecision decision = 2;
+  // Why, for the audit trail.
+  string note = 3;
+}
+
+message ReviewPayoutResponse {
+  Payment payment = 1;
+}

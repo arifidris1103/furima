@@ -1,0 +1,22 @@
+# Base manifests for Furima. Apply with `make kind-deploy`, which runs:
+#   kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/kind
+# The load restrictor flag lets this file reuse deploy/envoy/envoy.yaml and
+# deploy/postgres/init.sql instead of keeping copies.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: furima
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - nats.yaml
+  - listing.yaml
+  - order.yaml
+  - payment.yaml
+  - envoy.yaml
+configMapGenerator:
+  - name: postgres-init
+    files:
+      - ../../postgres/init.sql
+  - name: envoy-config
+    files:
+      - ../../envoy/envoy.yaml

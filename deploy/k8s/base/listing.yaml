@@ -1,0 +1,39 @@
+# Two replicas on purpose: the race guard has to work across processes,
+# not just across goroutines.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: listing-svc
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: listing-svc }
+  template:
+    metadata:
+      labels: { app: listing-svc }
+    spec:
+      containers:
+        - name: listing-svc
+          image: furima/listing-svc:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: GRPC_ADDR, value: ":9091" }
+            - { name: METRICS_ADDR, value: ":9101" }
+            - { name: DATABASE_URL, value: "postgres://listing_svc:listing@postgres:5432/listing_db?sslmode=disable" }
+            - { name: NATS_URL, value: "nats://nats:4222" }
+            - { name: JWT_SECRET, value: dev-jwt-secret }
+          ports:
+            - { name: grpc, containerPort: 9091 }
+            - { name: metrics, containerPort: 9101 }
+          readinessProbe:
+            grpc: { port: 9091 } # needs the gRPC health service (main.go TODO)
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: listing-svc
+spec:
+  selector: { app: listing-svc }
+  ports:
+    - { name: grpc, port: 9091 }

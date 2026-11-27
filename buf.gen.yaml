@@ -1,0 +1,11 @@
+# `buf generate` (part of `make gen`) writes Go code for every proto into gen/go.
+# The plugins run remotely on the Buf Schema Registry, so there's nothing to install.
+version: v2
+clean: true
+plugins:
+  - remote: buf.build/protocolbuffers/go:v1.36.12
+    out: gen/go
+    opt: paths=source_relative
+  - remote: buf.build/grpc/go:v1.6.2
+    out: gen/go
+    opt: paths=source_relative

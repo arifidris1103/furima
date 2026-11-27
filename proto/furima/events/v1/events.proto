@@ -1,0 +1,73 @@
+syntax = "proto3";
+
+package furima.events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/arifidris1103/furima/gen/go/furima/events/v1;eventsv1";
+
+// Furima's events, published to NATS JetStream through each service's outbox.
+//
+// Every message is published with these headers:
+//   Nats-Msg-Id   the event_id, so JetStream drops duplicates in its window
+//   Furima-Key    the order ID
+//   traceparent   the W3C trace context of the request that caused the event
+//
+// Delivery is at least once. Consumers record event_id in their inbox table
+// in the same transaction as the change the event causes, so a second
+// delivery changes nothing.
+
+// OrderPaid is published by order-svc on "order.paid" when an order moves
+// from PENDING_PAYMENT to PAID. listing-svc marks the item SOLD.
+message OrderPaid {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string order_id = 3;
+  string listing_id = 4;
+  string payment_id = 5;
+}
+
+// OrderCancelled is published by order-svc on "order.cancelled". listing-svc
+// puts the item back ON_SALE, but only if this order is the one holding it.
+message OrderCancelled {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string order_id = 3;
+  string listing_id = 4;
+  // "already_sold", "payment_failed" or "payment_timeout".
+  string reason = 5;
+}
+
+// OrderCompleted is published by order-svc on "order.completed" when the
+// buyer confirms receipt. payment-svc runs fraud check 2, then pays the
+// seller or holds the payout.
+message OrderCompleted {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string order_id = 3;
+  string payment_id = 4;
+  string buyer_id = 5;
+  string seller_id = 6;
+  int64 price_jpy = 7;
+}
+
+// PaymentSucceeded is published by payment-svc on "payment.succeeded".
+// order-svc moves the order from PENDING_PAYMENT to PAID.
+message PaymentSucceeded {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string payment_id = 3;
+  string order_id = 4;
+  int64 amount_jpy = 5;
+}
+
+// PaymentFailed is published by payment-svc on "payment.failed", including
+// when fraud check 1 blocks a payment. order-svc cancels the order.
+message PaymentFailed {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string payment_id = 3;
+  string order_id = 4;
+  // For example "card_declined" or "risk_blocked".
+  string reason = 5;
+}

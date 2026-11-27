@@ -1,0 +1,13 @@
+# kind cluster for Furima: `make kind-up`.
+# The port mappings let the CLI and k6 reach Envoy, and let the fake PSP
+# (running on your machine, outside the cluster) send webhooks to payment-svc.
+# Stop Docker Compose first (`make down`), because both use these ports.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080 # Envoy NodePort
+        hostPort: 8080
+      - containerPort: 30081 # payment-svc webhook NodePort
+        hostPort: 8081

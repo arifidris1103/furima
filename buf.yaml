@@ -1,0 +1,10 @@
+# buf configuration: one Protobuf module, rooted at proto/.
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE

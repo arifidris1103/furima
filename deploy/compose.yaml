@@ -1,0 +1,135 @@
+# Furima's local stack. `make up` builds the services and starts everything.
+# `make infra` starts only Postgres, NATS, Jaeger and Prometheus, so you can
+# `go run` a service on your machine while you work on it.
+#
+# Every password and secret here is a development default.
+name: furima
+
+x-go-service: &go-service
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    nats:
+      condition: service_started
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: furima
+      POSTGRES_PASSWORD: furima
+    ports: ["5432:5432"]
+    volumes:
+      # Creates listing_db, order_db and payment_db, one user each, on the
+      # first start. `make down` deletes the volume so it runs again.
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U furima"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  nats:
+    image: nats:2.15-alpine
+    command: ["--jetstream", "--store_dir", "/data", "--http_port", "8222"]
+    ports: ["4222:4222", "8222:8222"]
+    volumes:
+      - natsdata:/data
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "16686:16686" # UI
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+
+  envoy:
+    image: envoyproxy/envoy:v1.40-latest
+    volumes:
+      - ./envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "8080:8080" # gRPC, for the CLI and k6
+      - "9901:9901" # admin and /stats/prometheus
+    depends_on: [listing-svc, order-svc]
+
+  listing-svc:
+    <<: *go-service
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: { APP: ./services/listing }
+    environment:
+      GRPC_ADDR: ":9091"
+      METRICS_ADDR: ":9101"
+      DATABASE_URL: postgres://listing_svc:listing@postgres:5432/listing_db?sslmode=disable
+      NATS_URL: nats://nats:4222
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JWT_SECRET: dev-jwt-secret
+    ports: ["9091:9091"]
+
+  order-svc:
+    <<: *go-service
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: { APP: ./services/order }
+    environment:
+      GRPC_ADDR: ":9092"
+      METRICS_ADDR: ":9102"
+      DATABASE_URL: postgres://order_svc:order@postgres:5432/order_db?sslmode=disable
+      NATS_URL: nats://nats:4222
+      LISTING_ADDR: listing-svc:9091
+      PAYMENT_ADDR: payment-svc:9093
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JWT_SECRET: dev-jwt-secret
+    ports: ["9092:9092"]
+
+  payment-svc:
+    <<: *go-service
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: { APP: ./services/payment }
+    environment:
+      GRPC_ADDR: ":9093"
+      WEBHOOK_ADDR: ":8081"
+      METRICS_ADDR: ":9103"
+      DATABASE_URL: postgres://payment_svc:payment@postgres:5432/payment_db?sslmode=disable
+      NATS_URL: nats://nats:4222
+      PSP_URL: http://fakepsp:8090
+      PSP_WEBHOOK_SECRET: dev-webhook-secret
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JWT_SECRET: dev-jwt-secret
+    ports:
+      - "9093:9093" # internal gRPC, published only for debugging and the admin CLI
+      - "8081:8081" # PSP webhooks
+
+  fakepsp:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: { APP: ./tools/fakepsp }
+    restart: unless-stopped
+    environment:
+      ADDR: ":8090"
+      WEBHOOK_URL: http://payment-svc:8081/webhooks/psp
+      WEBHOOK_SECRET: dev-webhook-secret
+      # Chaos flags, e.g. `TIMEOUT_RATE=0.3 make up`
+      TIMEOUT_RATE: ${TIMEOUT_RATE:-0}
+      FAIL_RATE: ${FAIL_RATE:-0}
+      DUPLICATE_WEBHOOK_RATE: ${DUPLICATE_WEBHOOK_RATE:-0}
+      WEBHOOK_DELAY_MAX: ${WEBHOOK_DELAY_MAX:-0s}
+      DOWN: ${DOWN:-false}
+    ports: ["8090:8090"]
+
+volumes:
+  pgdata:
+  natsdata:
