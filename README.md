@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/arifidris1103/furima/actions/workflows/ci.yml/badge.svg)](https://github.com/arifidris1103/furima/actions/workflows/ci.yml)
 
-A small C2C marketplace backend in Go, modelled on apps like Mercari. Three gRPC services sell one-of-a-kind used items **without ever selling one twice**, **charge each buyer exactly once**, and **pay the seller only after the buyer confirms the item arrived**.
+A small C2C marketplace backend in Go. Built with three gRPC services sell one-of-a-kind used items **without ever selling one twice**, **charge each buyer exactly once**, and **pay the seller only after the buyer confirms the item arrived**.
 
 > **Status: in progress.** The design in this README is complete. The code is being built in six weekly milestones (see the [roadmap](#roadmap)), and the [results](#results) table gets real numbers once they are measured.
 
@@ -375,10 +375,6 @@ Measured with k6 against the kind cluster on a MacBook Air. Filled in during wee
 | Checkout throughput | not measured yet |
 | `PlaceOrder` p99 latency | not measured yet |
 | Chaos run (`TIMEOUT_RATE=0.3`, `DUPLICATE_WEBHOOK_RATE=0.5`) | not measured yet |
-
-## Related
-
-**Furima Search** (planned) is a companion Python service that indexes Furima's listings for Japanese keyword and semantic search.
 
 ## Author
 
