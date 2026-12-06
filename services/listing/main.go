@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/arifidris1103/furima/pkg/postgres"
 )
 
 // migrations are compiled into the binary, so the service can migrate
@@ -55,8 +57,21 @@ func main() {
 	}
 	log.Info("listing-svc starting", "grpc_addr", cfg.GRPCAddr, "migrations", len(files))
 
-	// TODO(week 1): open a pgx pool for cfg.DatabaseURL and run the embedded
-	// migrations with goose (see pkg/postgres).
+	// Open listing_db and bring its tables up to date. goose looks for .sql
+	// files at the top level of the FS it gets, and the embedded files sit
+	// inside migrations/, so give it that folder.
+	migrationsDir, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		log.Error("find embedded migrations", "err", err)
+		os.Exit(1)
+	}
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL, migrationsDir)
+	if err != nil {
+		log.Error("open database", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+	log.Info("database ready")
 	//
 	// TODO(week 1): listen on cfg.GRPCAddr and register, from internal/handler:
 	//   - listingv1.ListingService, behind pkg/authn's interceptor
