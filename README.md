@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/arifidris1103/furima/actions/workflows/ci.yml/badge.svg)](https://github.com/arifidris1103/furima/actions/workflows/ci.yml)
 
-A small C2C marketplace backend in Go. Built with three gRPC services sell one-of-a-kind used items **without ever selling one twice**, **charge each buyer exactly once**, and **pay the seller only after the buyer confirms the item arrived**.
+A small C2C marketplace backend in Go. Three gRPC services sell one-of-a-kind used items **without ever selling one twice**, **charge each buyer exactly once**, and **pay the seller only after the buyer confirms the item arrived**.
 
 > **Status: in progress.** The design in this README is complete. The code is being built in six weekly milestones (see the [roadmap](#roadmap)), and the [results](#results) table gets real numbers once they are measured.
 
@@ -175,7 +175,7 @@ Each row is a test you can run, and the fake PSP's chaos flags make the payment 
 
 | What goes wrong | What the system does | Test that proves it |
 |---|---|---|
-| Two buyers press Buy on the same item at once | One conditional `UPDATE` lets exactly one order reserve the item. The other gets `FAILED_PRECONDITION` and its order is cancelled. | 100 goroutines buy one item against real Postgres (a throwaway database per test, 'go test -race')': exactly 1 order reaches `PENDING_PAYMENT`. |
+| Two buyers press Buy on the same item at once | One conditional `UPDATE` lets exactly one order reserve the item. The other gets `FAILED_PRECONDITION` and its order is cancelled. | 100 goroutines buy one item against real Postgres (a throwaway database per test, `go test -race`): exactly 1 order reaches `PENDING_PAYMENT`. |
 | The CLI retries `PlaceOrder` after a network blip | `UNIQUE(buyer_id, idempotency_key)` returns the existing order. `ReserveListing` and `CreatePayment` are keyed by order ID, so repeating them changes nothing. | Send the same key 5 times at once: 1 order, 1 payment, 1 PSP charge. |
 | The PSP call times out | A timeout means "unknown", not "failed". The payment stays `PENDING`, retries reuse the same `Idempotency-Key`, and the sweeper asks the PSP for the real status if no webhook arrives. | `TIMEOUT_RATE=0.3` under load: every order ends `PAID` or `CANCELLED`, and PSP charges equal paid orders. |
 | The PSP is down | After repeated failures the circuit breaker opens, so `CreatePayment` fails fast instead of stacking 2-second waits. The order is cancelled and the item goes back on sale. | Stop the fake PSP during a k6 run: the breaker metric flips and p99 latency stays flat. |
