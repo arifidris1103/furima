@@ -10,11 +10,21 @@ import (
 	"embed"
 	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/reflection"
+
+	listingv1 "github.com/arifidris1103/furima/gen/go/furima/listing/v1"
+	"github.com/arifidris1103/furima/pkg/authn"
 	"github.com/arifidris1103/furima/pkg/postgres"
+	"github.com/arifidris1103/furima/services/listing/internal/handler"
+	"github.com/arifidris1103/furima/services/listing/internal/service"
 )
 
 // migrations are compiled into the binary, so the service can migrate
@@ -50,12 +60,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	files, err := fs.Glob(migrations, "migrations/*.sql")
-	if err != nil {
-		log.Error("read embedded migrations", "err", err)
-		os.Exit(1)
-	}
-	log.Info("listing-svc starting", "grpc_addr", cfg.GRPCAddr, "migrations", len(files))
+	log.Info("listing-svc starting", "grpc_addr", cfg.GRPCAddr)
 
 	// Open listing_db and bring its tables up to date. goose looks for .sql
 	// files at the top level of the FS it gets, and the embedded files sit
@@ -72,19 +77,46 @@ func main() {
 	}
 	defer pool.Close()
 	log.Info("database ready")
-	//
-	// TODO(week 1): listen on cfg.GRPCAddr and register, from internal/handler:
-	//   - listingv1.ListingService, behind pkg/authn's interceptor
-	//   - listingv1.ListingInternalService
-	//   - the gRPC health service, so Kubernetes' readiness probe works
-	//
+
+	// The gRPC server. Only the public ListingService needs a caller's
+	// token. ListingInternalService is for order-svc, and Envoy never routes
+	// it, so only services inside the network can reach it.
+	publicService := "/" + listingv1.ListingService_ServiceDesc.ServiceName + "/"
+	grpcServer := grpc.NewServer(grpc.ChainUnaryInterceptor(
+		authn.UnaryServerInterceptor([]byte(cfg.JWTSecret), publicService),
+	))
+	h := handler.New(service.New(pool), log)
+	listingv1.RegisterListingServiceServer(grpcServer, h)
+	listingv1.RegisterListingInternalServiceServer(grpcServer, h)
+
+	// Health checks (for Kubernetes and Compose) and reflection (so grpcurl
+	// can list the services without the .proto files).
+	healthServer := health.NewServer()
+	healthpb.RegisterHealthServer(grpcServer, healthServer)
+	reflection.Register(grpcServer)
+
+	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.GRPCAddr)
+	if err != nil {
+		log.Error("listen", "addr", cfg.GRPCAddr, "err", err)
+		os.Exit(1)
+	}
+	go func() {
+		log.Info("serving gRPC", "addr", cfg.GRPCAddr)
+		if err := grpcServer.Serve(lis); err != nil {
+			log.Error("gRPC server stopped", "err", err)
+			stop() // shut the whole service down
+		}
+	}()
+
 	// TODO(week 4): start internal/consumer for order.paid and order.cancelled.
 	//
 	// TODO(week 5): pkg/telemetry for traces, and /metrics on cfg.MetricsAddr.
 
-	<-ctx.Done()
+	<-ctx.Done() // Ctrl+C, or SIGTERM from Docker or Kubernetes
 	log.Info("listing-svc shutting down")
-	// TODO(week 1): grpcServer.GracefulStop(), then close the pool.
+	healthServer.Shutdown()   // report NOT_SERVING, so no new traffic is sent here
+	grpcServer.GracefulStop() // finish the calls in progress, refuse new ones
+	// The deferred pool.Close() runs last, once no call can use the pool.
 }
 
 func getenv(key, fallback string) string {
