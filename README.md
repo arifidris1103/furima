@@ -175,7 +175,7 @@ Each row is a test you can run, and the fake PSP's chaos flags make the payment 
 
 | What goes wrong | What the system does | Test that proves it |
 |---|---|---|
-| Two buyers press Buy on the same item at once | One conditional `UPDATE` lets exactly one order reserve the item. The other gets `FAILED_PRECONDITION` and its order is cancelled. | 100 goroutines buy one item against real Postgres (testcontainers-go, `go test -race`): exactly 1 order reaches `PENDING_PAYMENT`. |
+| Two buyers press Buy on the same item at once | One conditional `UPDATE` lets exactly one order reserve the item. The other gets `FAILED_PRECONDITION` and its order is cancelled. | 100 goroutines buy one item against real Postgres (a throwaway database per test, 'go test -race')': exactly 1 order reaches `PENDING_PAYMENT`. |
 | The CLI retries `PlaceOrder` after a network blip | `UNIQUE(buyer_id, idempotency_key)` returns the existing order. `ReserveListing` and `CreatePayment` are keyed by order ID, so repeating them changes nothing. | Send the same key 5 times at once: 1 order, 1 payment, 1 PSP charge. |
 | The PSP call times out | A timeout means "unknown", not "failed". The payment stays `PENDING`, retries reuse the same `Idempotency-Key`, and the sweeper asks the PSP for the real status if no webhook arrives. | `TIMEOUT_RATE=0.3` under load: every order ends `PAID` or `CANCELLED`, and PSP charges equal paid orders. |
 | The PSP is down | After repeated failures the circuit breaker opens, so `CreatePayment` fails fast instead of stacking 2-second waits. The order is cancelled and the item goes back on sale. | Stop the fake PSP during a k6 run: the breaker metric flips and p99 latency stays flat. |
@@ -246,7 +246,7 @@ For a ¥3,000 item with Furima's 10% fee:
 | Payments | fake PSP with chaos flags, mercari/go-circuitbreaker |
 | Auth | dev JWTs checked by a gRPC interceptor |
 | Observability | OpenTelemetry → Jaeger, Prometheus |
-| Testing | `go test -race`, testcontainers-go, k6 |
+| Testing | `go test -race`, against real Postgres, k6 |
 | Deployment | Docker Compose, kind and kustomize |
 | CI | GitHub Actions: buf lint, golangci-lint, `go test -race` |
 

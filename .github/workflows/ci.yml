@@ -24,6 +24,21 @@ jobs:
   go:
     name: Go
     runs-on: ubuntu-latest
+    services:
+      # A real Postgres for the tests. Each test makes its own database in it.
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: furima
+          POSTGRES_PASSWORD: furima
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U furima"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://furima:furima@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -33,5 +48,4 @@ jobs:
         with:
           version: v2.15
       - name: Test
-        # testcontainers-go starts Postgres in the runner's Docker.
         run: go test -race ./...
